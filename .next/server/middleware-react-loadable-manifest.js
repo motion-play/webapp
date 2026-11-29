@@ -1,0 +1,1 @@
+self.__REACT_LOADABLE_MANIFEST="{\"components/GameStage.tsx -> phaser\":{\"id\":\"components/GameStage.tsx -> phaser\",\"files\":[\"static/chunks/_app-pages-browser_node_modules_phaser_dist_phaser_js.js\"]}}"
