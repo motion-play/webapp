@@ -2,7 +2,6 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { gameClient } from '@/lib/client';
 
 type Word = {
   id: string;
@@ -20,7 +19,11 @@ type Snapshot = {
   remaining: number;
 };
 
-export default function GameStage({ roomId }: { roomId: string }) {
+type GameStageProps = {
+  room: any;
+};
+
+export default function GameStage({ room }: GameStageProps) {
   const host = useRef<HTMLDivElement>(null);
 
   const [score, setScore] = useState(0);
@@ -28,7 +31,7 @@ export default function GameStage({ roomId }: { roomId: string }) {
   const [remaining, setRemaining] = useState(60);
   const [connected, setConnected] = useState(false);
 
-  // Speak the current target word.
+  // Speak the target word.
   useEffect(() => {
     if (
       typeof window !== 'undefined' &&
@@ -54,10 +57,11 @@ export default function GameStage({ roomId }: { roomId: string }) {
     };
   }, [target]);
 
-  // Connect to the game server and initialise Phaser in the browser.
+  // Listen to the host's existing Colyseus connection.
   useEffect(() => {
+    if (!room || !host.current) return;
+
     let alive = true;
-    let room: any = null;
     let game: any = null;
 
     let snapshot: Snapshot = {
@@ -70,18 +74,9 @@ export default function GameStage({ roomId }: { roomId: string }) {
 
     async function initialise() {
       try {
-        // Connect to the Colyseus game server.
-        const joinedRoom = await gameClient().joinById(roomId);
+        // Host already joined the room.
+        // Do NOT call joinById() here.
 
-        if (!alive) {
-          joinedRoom.leave();
-          return;
-        }
-
-        room = joinedRoom;
-        setConnected(true);
-
-        // Receive authoritative game state from the server.
         room.onMessage('game-state', (state: Snapshot) => {
           if (!alive) return;
 
@@ -92,7 +87,7 @@ export default function GameStage({ roomId }: { roomId: string }) {
           setRemaining(state.remaining);
         });
 
-        // Import Phaser only in the browser.
+        // Load Phaser only in the browser.
         const Phaser = await import('phaser');
 
         if (!alive || !host.current) return;
@@ -172,7 +167,7 @@ export default function GameStage({ roomId }: { roomId: string }) {
             const width = this.scale.width;
             const height = this.scale.height;
 
-            // Move catcher using server-provided coordinates.
+            // Move catcher using server coordinates.
             if (this.catcher) {
               this.catcher.x = Phaser.Math.Clamp(
                 snapshot.catcherX * width,
@@ -181,7 +176,7 @@ export default function GameStage({ roomId }: { roomId: string }) {
               );
             }
 
-            // Create and update falling words.
+            // Track words received from the server.
             const liveWords = new Set(
               snapshot.words.map((word) => word.id)
             );
@@ -238,7 +233,7 @@ export default function GameStage({ roomId }: { roomId: string }) {
               );
             });
 
-            // Remove words no longer present on the server.
+            // Remove words that are no longer in the server state.
             this.items.forEach((item, id) => {
               if (!liveWords.has(id)) {
                 item.destroy();
@@ -248,7 +243,7 @@ export default function GameStage({ roomId }: { roomId: string }) {
           }
         }
 
-        // Start Phaser.
+        // Initialise Phaser.
         game = new Phaser.Game({
           type: Phaser.AUTO,
           parent: host.current,
@@ -264,6 +259,8 @@ export default function GameStage({ roomId }: { roomId: string }) {
           scene: [CatchScene],
         });
 
+        setConnected(true);
+
       } catch (error) {
         console.error('Game initialisation failed:', error);
 
@@ -278,17 +275,20 @@ export default function GameStage({ roomId }: { roomId: string }) {
     return () => {
       alive = false;
 
-      room?.leave();
+      // GameStage does not own the room.
+      // The host page manages the connection.
 
       if (game) {
         game.destroy(true);
         game = null;
       }
     };
-  }, [roomId]);
+
+  }, [room]);
 
   return (
     <section className="game-wrap">
+
       <div
         className="row"
         style={{
@@ -299,8 +299,8 @@ export default function GameStage({ roomId }: { roomId: string }) {
         <div>
           <span className="pill">
             {connected
-              ? 'PHONE CONNECTED'
-              : 'WAITING FOR PLAYER'}
+              ? 'HOST CONNECTED'
+              : 'CONNECTING TO GAME'}
           </span>
 
           <h2 style={{ margin: '10px 0' }}>
@@ -328,6 +328,7 @@ export default function GameStage({ roomId }: { roomId: string }) {
         The game server controls the falling words
         and validates every catch.
       </p>
+
     </section>
   );
 }

@@ -1,7 +1,7 @@
 
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import Link from 'next/link';
 
@@ -10,32 +10,32 @@ import GameStage from '@/components/GameStage';
 
 export default function HostPage() {
   const [roomId, setRoomId] = useState('');
+  const [hostRoom, setHostRoom] = useState<any>(null);
   const [controllerUrl, setControllerUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  // Create a room. Colyseus create() also joins the host.
   async function create() {
     setBusy(true);
     setError('');
-    setRoomId('');
-    setControllerUrl('');
 
     try {
       const room = await gameClient().create('catch-the-word');
 
-      const newRoomId = room.roomId;
+      setHostRoom(room);
+      setRoomId(room.roomId);
 
-      setRoomId(newRoomId);
-
-      // Use the configured public/LAN URL when supplied.
+      // Build the phone controller URL.
       const appUrl =
         process.env.NEXT_PUBLIC_APP_URL ||
         window.location.origin;
 
       const url = new URL('/controller', appUrl);
-      url.searchParams.set('roomId', newRoomId);
+      url.searchParams.set('roomId', room.roomId);
 
       setControllerUrl(url.toString());
+
     } catch (e) {
       console.error('Room creation failed:', e);
 
@@ -49,8 +49,17 @@ export default function HostPage() {
     }
   }
 
+  // The host owns the room connection.
+  // Leave it when the host page unmounts or changes rooms.
+  useEffect(() => {
+    return () => {
+      hostRoom?.leave();
+    };
+  }, [hostRoom]);
+
   return (
     <main className="shell">
+
       <header className="topbar">
         <Link className="brand" href="/">
           Motion<span>Play</span>
@@ -60,6 +69,7 @@ export default function HostPage() {
       </header>
 
       <section className="center">
+
         <h1>Catch the Word 🍓</h1>
 
         <p className="muted">
@@ -119,12 +129,20 @@ export default function HostPage() {
                 {controllerUrl}
               </p>
 
+              <small className="muted">
+                Game server: {SERVER_URL}
+              </small>
             </div>
           </div>
         )}
+
       </section>
 
-      {roomId && <GameStage roomId={roomId} />}
+      {/* Reuse the host's existing room connection */}
+      {hostRoom && (
+        <GameStage room={hostRoom} />
+      )}
+
     </main>
   );
 }
