@@ -119,9 +119,6 @@ export default function HostPage() {
                 {controllerUrl}
               </p>
 
-              <p className="muted">
-                Game server: {SERVER_URL}
-              </p>
             </div>
           </div>
         )}
