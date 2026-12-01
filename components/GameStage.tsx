@@ -11,12 +11,16 @@ type Word = {
   y: number;
 };
 
+type GameStatus = 'waiting' | 'playing' | 'finished';
+
 type Snapshot = {
+  status: GameStatus;
   target: string;
   score: number;
   words: Word[];
   catcherX: number;
   remaining: number;
+  players: number;
 };
 
 type GameStageProps = {
@@ -30,32 +34,32 @@ export default function GameStage({ room }: GameStageProps) {
   const [target, setTarget] = useState('APPLE');
   const [remaining, setRemaining] = useState(60);
   const [connected, setConnected] = useState(false);
+  const [gameStatus, setGameStatus] = useState<GameStatus>('waiting');
+  const [players, setPlayers] = useState(1);
 
-  // Speak the target word.
+  // Speak the target word only while the game is playing.
   useEffect(() => {
     if (
-      typeof window !== 'undefined' &&
-      'speechSynthesis' in window
+      gameStatus !== 'playing' ||
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window)
     ) {
-      const utterance = new SpeechSynthesisUtterance(
-        target.toLowerCase()
-      );
-
-      utterance.lang = 'en-GB';
-
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utterance);
+      return;
     }
 
+    const utterance = new SpeechSynthesisUtterance(
+      target.toLowerCase()
+    );
+
+    utterance.lang = 'en-GB';
+
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+
     return () => {
-      if (
-        typeof window !== 'undefined' &&
-        'speechSynthesis' in window
-      ) {
-        window.speechSynthesis.cancel();
-      }
+      window.speechSynthesis.cancel();
     };
-  }, [target]);
+  }, [target, gameStatus]);
 
   // Listen to the host's existing Colyseus connection.
   useEffect(() => {
@@ -65,17 +69,19 @@ export default function GameStage({ room }: GameStageProps) {
     let game: any = null;
 
     let snapshot: Snapshot = {
+      status: 'waiting',
       target: 'APPLE',
       score: 0,
       words: [],
       catcherX: 0.5,
       remaining: 60,
+      players: 1,
     };
 
     async function initialise() {
       try {
-        // Host already joined the room.
-        // Do NOT call joinById() here.
+        // The host page already joined this room.
+        // Do not call create() or joinById() here.
 
         room.onMessage('game-state', (state: Snapshot) => {
           if (!alive) return;
@@ -85,9 +91,11 @@ export default function GameStage({ room }: GameStageProps) {
           setScore(state.score);
           setTarget(state.target);
           setRemaining(state.remaining);
+          setGameStatus(state.status);
+          setPlayers(state.players);
         });
 
-        // Load Phaser only in the browser.
+        // Load Phaser in the browser only.
         const Phaser = await import('phaser');
 
         if (!alive || !host.current) return;
@@ -176,12 +184,17 @@ export default function GameStage({ room }: GameStageProps) {
               );
             }
 
-            // Track words received from the server.
+            // Only render falling words while playing.
+            const words =
+              snapshot.status === 'playing'
+                ? snapshot.words || []
+                : [];
+
             const liveWords = new Set(
-              snapshot.words.map((word) => word.id)
+              words.map((word) => word.id)
             );
 
-            snapshot.words.forEach((word) => {
+            words.forEach((word) => {
               let item = this.items.get(word.id);
 
               if (!item) {
@@ -233,7 +246,7 @@ export default function GameStage({ room }: GameStageProps) {
               );
             });
 
-            // Remove words that are no longer in the server state.
+            // Remove words no longer present in server state.
             this.items.forEach((item, id) => {
               if (!liveWords.has(id)) {
                 item.destroy();
@@ -243,7 +256,6 @@ export default function GameStage({ room }: GameStageProps) {
           }
         }
 
-        // Initialise Phaser.
         game = new Phaser.Game({
           type: Phaser.AUTO,
           parent: host.current,
@@ -259,7 +271,9 @@ export default function GameStage({ room }: GameStageProps) {
           scene: [CatchScene],
         });
 
-        setConnected(true);
+        if (alive) {
+          setConnected(true);
+        }
 
       } catch (error) {
         console.error('Game initialisation failed:', error);
@@ -299,12 +313,16 @@ export default function GameStage({ room }: GameStageProps) {
         <div>
           <span className="pill">
             {connected
-              ? 'HOST CONNECTED'
-              : 'CONNECTING TO GAME'}
+              ? 'GAME DISPLAY READY'
+              : 'LOADING GAME DISPLAY'}
           </span>
 
           <h2 style={{ margin: '10px 0' }}>
-            Find: {target}
+            {gameStatus === 'playing'
+              ? `Find: ${target}`
+              : gameStatus === 'finished'
+                ? 'Game finished!'
+                : 'Waiting for players'}
           </h2>
         </div>
 
@@ -318,6 +336,35 @@ export default function GameStage({ room }: GameStageProps) {
           </div>
         </div>
       </div>
+
+      {gameStatus === 'waiting' && (
+        <div className="panel" style={{ marginBottom: 16 }}>
+          <h3>Ready to play? 🍎</h3>
+
+          <p className="muted">
+            Waiting for the host to start the game.
+            Connect a phone using the QR code.
+          </p>
+
+          <p>
+            Connected players: <strong>{players}</strong>
+          </p>
+        </div>
+      )}
+
+      {gameStatus === 'finished' && (
+        <div className="panel" style={{ marginBottom: 16 }}>
+          <h3>Great playing! 🎉</h3>
+
+          <p>
+            Final score: <strong>{score} points</strong>
+          </p>
+
+          <p className="muted">
+            The host can start another game using Play Again.
+          </p>
+        </div>
+      )}
 
       <div
         ref={host}
